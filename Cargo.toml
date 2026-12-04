@@ -31,7 +31,7 @@ tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
 yaml_serde = "0.10.7"
 
 [dev-dependencies]
-rcgen = "0.14.10"
+rcgen = "0.14.11"
 tempfile = "3.27.0"
 tokio-rustls = "0.26.6"
 wiremock = "0.6.5"
