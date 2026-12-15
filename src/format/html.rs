@@ -1,7 +1,7 @@
 //! Standalone HTML report. Upstream exports the rich table; here the table is built directly.
 
 use anyhow::Result;
-use maud::{DOCTYPE, Markup, PreEscaped, html};
+use maud::{DOCTYPE, Html, html};
 
 use crate::model::{ResourceType, Selector};
 use crate::result::ScanResult;
@@ -50,7 +50,7 @@ pub fn render(result: &ScanResult) -> Result<String> {
             head {
                 meta charset="utf-8";
                 title { "KRR scan" }
-                style { (PreEscaped(STYLE)) }
+                style { (Html::from_already_escaped_const(STYLE)) }
             }
             body {
                 @if let Some(description) = &result.description {
@@ -132,7 +132,7 @@ pub fn render(result: &ScanResult) -> Result<String> {
 }
 
 /// maud renders one long line; a trailing newline keeps the file well formed.
-fn finish(markup: Markup) -> String {
+fn finish(markup: Html) -> String {
     let mut html = markup.into_string();
     html.push('\n');
     html
