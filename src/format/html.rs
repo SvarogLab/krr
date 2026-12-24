@@ -6,7 +6,7 @@ use maud::{DOCTYPE, Html, html};
 use crate::model::{ResourceType, Selector};
 use crate::result::ScanResult;
 
-use super::{request_cell, rows, total_diff_cell, total_lines};
+use super::{request_cell, rows, total_diff_cell, total_lines, usage_notes};
 
 const STYLE: &str = "\
 body { font-family: system-ui, sans-serif; margin: 2rem; }
@@ -97,6 +97,12 @@ pub fn render(result: &ScanResult) -> Result<String> {
                                             {
                                                 br;
                                                 span class="info" { "(" (info) ")" }
+                                            }
+                                            @if selector == Selector::Requests {
+                                                @for note in usage_notes(scan, resource) {
+                                                    br;
+                                                    span class="info" { "(" (note) ")" }
+                                                }
                                             }
                                         }
                                     }

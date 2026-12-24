@@ -36,11 +36,24 @@ impl ResourceRecommendation {
     }
 }
 
+/// What a container was measured to use, before any buffer, rounding or minimum.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Usage {
+    /// The CPU percentile the request is based on, or the memory peak, of the busiest pod.
+    pub measured: Option<f64>,
+    /// Data points behind the measurement, summed over the pods.
+    pub points: u64,
+    /// The recommended request is the configured minimum, not what the usage called for.
+    pub raised_to_minimum: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ResourceScan {
     pub object: K8sObject,
     pub recommended: ResourceRecommendation,
     pub severity: Severity,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub usage: Option<ByResource<Usage>>,
 }
 
 impl ResourceScan {
@@ -78,6 +91,7 @@ impl ResourceScan {
             object,
             recommended,
             severity,
+            usage: None,
         }
     }
 }
@@ -322,6 +336,7 @@ mod tests {
                 info: ByResource::default(),
             },
             severity,
+            usage: None,
         }
     }
 

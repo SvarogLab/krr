@@ -95,9 +95,13 @@ impl Strategy for SimpleLimitStrategy {
         metrics
     }
 
+    fn cpu_request_metric(&self) -> Metric {
+        Metric::PercentileCpu(self.settings.cpu_request)
+    }
+
     fn run(&self, data: &MetricsData, object: &K8sObject) -> ByResource<StrategyRecommendation> {
         let common = &self.settings.common;
-        let request_metric = Metric::PercentileCpu(self.settings.cpu_request);
+        let request_metric = self.cpu_request_metric();
         let limit_metric = Metric::PercentileCpu(self.settings.cpu_limit);
 
         let cpu = precondition(

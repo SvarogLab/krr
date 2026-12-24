@@ -10,7 +10,7 @@ use krr::model::{
 use krr::prometheus::MetricsData;
 use krr::prometheus::metrics::Metric;
 use krr::result::{ResourceScan, ScanResult, StrategyData, Totals};
-use krr::runner::round_value;
+use krr::runner::{measure_usage, round_value};
 use krr::severity::Severity;
 use krr::strategy::{self, StrategyArgs};
 
@@ -87,7 +87,11 @@ fn report(config: &Config, objects: Vec<(K8sObject, MetricsData)>) -> ScanResult
                 limits: ByResource::from_fn(|r| round_value(recommendation[r].limit, r, config)),
                 info: ByResource::from_fn(|r| recommendation[r].info.clone()),
             };
-            ResourceScan::calculate(object, allocations)
+            let mut scan = ResourceScan::calculate(object, allocations);
+            scan.usage = config
+                .show_usage
+                .then(|| measure_usage(strategy.as_ref(), &data, &recommendation, config));
+            scan
         })
         .collect();
 
@@ -275,4 +279,114 @@ fn reports_round_trip_through_json() {
     let json = (format::find("json").unwrap().render)(&result).unwrap();
     let parsed: ScanResult = serde_json::from_str(&json).unwrap();
     assert_eq!(parsed, result);
+}
+
+fn showing_usage() -> Config {
+    Config {
+        show_usage: true,
+        ..Default::default()
+    }
+}
+
+fn render(formatter: &str, result: &ScanResult) -> String {
+    (format::find(formatter).unwrap().render)(result).unwrap()
+}
+
+#[test]
+fn usage_below_the_minimum_stays_visible() {
+    let mib = 1024.0 * 1024.0;
+    let result = report(
+        &showing_usage(),
+        vec![
+            (
+                object("small", allocations("100m", "64Mi")),
+                metrics(&[0.05], &[40.0 * mib]),
+            ),
+            (
+                object("at-the-minimum", allocations("100m", "512Mi")),
+                metrics(&[0.01], &[300.0 * mib]),
+            ),
+        ],
+    );
+
+    let json: serde_json::Value = serde_json::from_str(&render("json", &result)).unwrap();
+    assert_eq!(
+        json["scans"][0]["usage"],
+        serde_json::json!({
+            "cpu": {"measured": 0.05, "points": 500, "raised_to_minimum": false},
+            "memory": {"measured": 40.0 * mib, "points": 500, "raised_to_minimum": true},
+        })
+    );
+    for resource in ["cpu", "memory"] {
+        assert_eq!(
+            json["scans"][1]["usage"][resource]["raised_to_minimum"],
+            serde_json::json!(false),
+            "{resource}"
+        );
+    }
+
+    let html = render("html", &result);
+    assert!(html.contains("(peak 40Mi)"), "{html}");
+    assert_eq!(html.matches("(raised to the minimum)").count(), 1, "{html}");
+}
+
+#[test]
+fn usage_is_shown_when_there_are_too_few_points_to_recommend() {
+    let mib = 1024.0 * 1024.0;
+    let mut data = metrics(&[0.05], &[40.0 * mib]);
+    for amount in [Metric::CpuAmount, Metric::MemoryAmount] {
+        data.insert(
+            amount.key(),
+            BTreeMap::from([("job-1".to_string(), vec![(1700000000.0, 12.0)])]),
+        );
+    }
+
+    let result = report(
+        &showing_usage(),
+        vec![(object("job", allocations("100m", "64Mi")), data)],
+    );
+
+    let scan = &result.scans[0];
+    assert_eq!(
+        scan.recommended.requests[ResourceType::Memory].value,
+        RecValue::Unknown
+    );
+    let usage = &scan.usage.as_ref().unwrap()[ResourceType::Memory];
+    assert_eq!(usage.measured, Some(40.0 * mib));
+    assert!(!usage.raised_to_minimum);
+
+    let html = render("html", &result);
+    assert!(html.contains("(Not enough data)"), "{html}");
+    assert!(html.contains("(peak 40Mi from 12 points)"), "{html}");
+}
+
+#[test]
+fn usage_without_history_is_empty() {
+    let result = report(
+        &showing_usage(),
+        vec![(
+            object("fresh", allocations("100m", "64Mi")),
+            MetricsData::new(),
+        )],
+    );
+
+    let usage = &result.scans[0].usage.as_ref().unwrap()[ResourceType::Memory];
+    assert_eq!((usage.measured, usage.points), (None, 0));
+    assert!(!render("html", &result).contains("peak"));
+}
+
+#[test]
+fn the_report_keeps_upstream_shape_unless_usage_is_asked_for() {
+    let result = report(
+        &Config::default(),
+        vec![(
+            object("web", allocations("1", "64Mi")),
+            metrics(&[0.065], &[1024.0]),
+        )],
+    );
+
+    let json: serde_json::Value = serde_json::from_str(&render("json", &result)).unwrap();
+    assert_eq!(json["scans"][0].get("usage"), None);
+    assert_eq!(json["config"].get("show_usage"), None);
+    assert!(!render("html", &result).contains("raised to the minimum"));
 }

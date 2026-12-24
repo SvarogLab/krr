@@ -15,10 +15,12 @@ use crate::k8s::{ClusterLoader, list_clusters};
 use crate::model::{
     ByResource, K8sObject, PodWarning, RecValue, ResourceAllocations, ResourceType,
 };
+use crate::prometheus::MetricsData;
 use crate::prometheus::discovery;
 use crate::prometheus::loader::MetricsLoader;
-use crate::result::{ResourceScan, ScanResult, StrategyData};
-use crate::strategy::{Strategy, StrategyRecommendation};
+use crate::prometheus::metrics::Metric;
+use crate::result::{ResourceScan, ScanResult, StrategyData, Usage};
+use crate::strategy::{Strategy, StrategyRecommendation, peak, total_points};
 
 /// The progress bar of the running scan, so log lines can step around it.
 static ACTIVE_PROGRESS: std::sync::Mutex<Option<ProgressBar>> = std::sync::Mutex::new(None);
@@ -270,15 +272,22 @@ impl Runner {
             }
         }
 
-        let recommendation = self.strategy.run(&data, &object);
         tracing::info!(
-            "Calculated recommendations for {object} (using {} metrics)",
+            "Calculating recommendations for {object} (using {} metrics)",
             data.len()
         );
-        Some(ResourceScan::calculate(
-            object,
-            self.allocations(recommendation),
-        ))
+        Some(self.recommend(object, &data))
+    }
+
+    fn recommend(&self, object: K8sObject, data: &MetricsData) -> ResourceScan {
+        let recommendation = self.strategy.run(data, &object);
+        let usage = self
+            .config
+            .show_usage
+            .then(|| measure_usage(self.strategy.as_ref(), data, &recommendation, &self.config));
+        let mut scan = ResourceScan::calculate(object, self.allocations(recommendation));
+        scan.usage = usage;
+        scan
     }
 
     /// Rounds the strategy output and applies the configured minimums.
@@ -461,18 +470,37 @@ pub fn round_value(value: RecValue, resource: ResourceType, config: &Config) -> 
         return value;
     };
 
-    let (precision, minimum) = match resource {
-        // the smallest CPU unit is 1m
-        ResourceType::Cpu => (1000.0, config.cpu_min_value as f64 / 1000.0),
-        // the smallest memory unit is 1MiB
-        ResourceType::Memory => {
-            let mib = 1024.0 * 1024.0;
-            (1.0 / mib, config.memory_min_value as f64 * mib)
-        }
-    };
+    RecValue::Val(resource.round_up(value).max(minimum(resource, config)))
+}
 
-    let rounded = (value * precision).ceil() / precision;
-    RecValue::Val(rounded.max(minimum))
+fn minimum(resource: ResourceType, config: &Config) -> f64 {
+    match resource {
+        ResourceType::Cpu => config.cpu_min_value as f64 / 1000.0,
+        ResourceType::Memory => config.memory_min_value as f64 * 1024.0 * 1024.0,
+    }
+}
+
+/// The usage each recommendation started from, and whether the minimum replaced it.
+pub fn measure_usage(
+    strategy: &dyn Strategy,
+    data: &MetricsData,
+    recommendation: &ByResource<StrategyRecommendation>,
+    config: &Config,
+) -> ByResource<Usage> {
+    ByResource::from_fn(|resource| {
+        let (usage, amount) = match resource {
+            ResourceType::Cpu => (strategy.cpu_request_metric(), Metric::CpuAmount),
+            ResourceType::Memory => (Metric::MaxMemory, Metric::MemoryAmount),
+        };
+        Usage {
+            measured: RecValue::from_f64(peak(data, usage)).as_f64(),
+            points: total_points(data, amount) as u64,
+            raised_to_minimum: recommendation[resource]
+                .request
+                .as_f64()
+                .is_some_and(|request| resource.round_up(request) < minimum(resource, config)),
+        }
+    })
 }
 
 /// "simple_limit" -> "Simple Limit". Upstream's `str.title()` keeps the underscore;
@@ -497,6 +525,19 @@ mod tests {
     fn runner(config: Config) -> Runner {
         let strategy = crate::strategy::find("simple", &Default::default()).unwrap();
         Runner::new(config, strategy)
+    }
+
+    #[test]
+    fn scans_carry_usage_only_when_asked() {
+        for show_usage in [false, true] {
+            let config = Config {
+                show_usage,
+                ..Config::default()
+            };
+            let object = crate::strategy::tests::object();
+            let scan = runner(config).recommend(object, &MetricsData::new());
+            assert_eq!(scan.usage.is_some(), show_usage);
+        }
     }
 
     #[test]

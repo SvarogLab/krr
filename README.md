@@ -34,6 +34,7 @@ krr simple -p http://localhost:9090     # explicit Prometheus (e.g. via kubectl 
 krr simple -n prod -n 'staging-.*'      # namespaces, regular expressions allowed
 krr simple -r Deployment -r StatefulSet # only these workload kinds
 krr simple -f json --fileoutput out.json
+krr simple --show-usage                 # measured usage beside each recommendation
 krr simple_limit --cpu-request 66 --cpu-limit 96
 krr simple --help                       # every flag
 ```
@@ -57,6 +58,18 @@ OOMKilled, plus `--oom-memory-buffer-percentage`.
 
 `table` (default), `json`, `yaml`, `csv`, `csv-raw`, `html`, `pprint`. The JSON and YAML reports
 have the same shape as upstream's, so existing consumers keep working.
+
+### Small containers
+
+No recommendation goes below `--cpu-min` (10 millicores) and `--mem-min` (100 MiB), so containers
+using 5 MiB and 60 MiB both read `100Mi`. `--show-usage` tells them apart. It adds the measured
+usage, before any buffer or minimum, and marks the requests that were raised to the minimum. It also
+shows the usage of containers left at `?` for having too few data points, with the number of points.
+
+In JSON and YAML each scan gains a `usage` object per resource: `measured` in cores or bytes (`null`
+without data), `points` and `raised_to_minimum`. The table and HTML reports show the same as notes
+under the requests. The CSV formats have no columns for it and refuse the flag. To get
+recommendations below the default minimum, lower it, for example with `--mem-min 10`.
 
 ## What it does
 

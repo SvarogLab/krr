@@ -7,7 +7,7 @@ use owo_colors::OwoColorize;
 use crate::model::{ResourceType, Selector};
 use crate::result::{ResourceScan, ScanResult};
 
-use super::{paint, request_cell, rows, total_diff_cell, total_lines};
+use super::{paint, request_cell, rows, total_diff_cell, total_lines, usage_notes};
 
 pub fn render(result: &ScanResult) -> Result<String> {
     let config = result.config();
@@ -64,7 +64,8 @@ pub fn render(result: &ScanResult) -> Result<String> {
             for selector in Selector::ALL {
                 cells.push(
                     request_cell(scan, resource, selector, true)
-                        + &info_suffix(scan, resource, selector),
+                        + &info_suffix(scan, resource, selector)
+                        + &usage_suffix(scan, resource, selector),
                 );
             }
         }
@@ -131,10 +132,23 @@ fn info_suffix(scan: &ResourceScan, resource: ResourceType, selector: Selector) 
     }
 }
 
+fn usage_suffix(scan: &ResourceScan, resource: ResourceType, selector: Selector) -> String {
+    if selector != Selector::Requests {
+        return String::new();
+    }
+
+    usage_notes(scan, resource)
+        .iter()
+        .map(|note| format!("\n{}", format!("({note})").dimmed()))
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::super::tests::fixture;
     use super::*;
+    use crate::model::ByResource;
+    use crate::result::Usage;
 
     /// Strips ANSI escapes so assertions can look at the text only.
     fn plain(text: &str) -> String {
@@ -173,6 +187,41 @@ mod tests {
         let output = plain(&render(&fixture()).unwrap());
         assert!(output.contains("(Not enough data)"), "{output}");
         assert!(output.contains("(2 pods)"), "{output}");
+    }
+
+    #[test]
+    fn usage_notes_go_under_the_requests_only() {
+        let mut result = fixture();
+        assert!(!plain(&render(&result).unwrap()).contains("peak"));
+
+        let usage = Usage {
+            measured: Some(40.0 * 1024.0 * 1024.0),
+            points: 500,
+            raised_to_minimum: true,
+        };
+        result.scans[0].usage = Some(ByResource {
+            cpu: Usage {
+                measured: None,
+                points: 0,
+                raised_to_minimum: false,
+            },
+            memory: usage,
+        });
+
+        let output = plain(&render(&result).unwrap());
+        let columns_holding = |text: &str| -> Vec<usize> {
+            output
+                .lines()
+                .flat_map(|line| line.split(['│', '┆']).enumerate())
+                .filter(|(_, cell)| cell.contains(text))
+                .map(|(column, _)| column)
+                .collect()
+        };
+        assert_eq!(
+            columns_holding("(peak 40Mi)"),
+            columns_holding("Memory Requests"),
+            "{output}"
+        );
     }
 
     #[test]

@@ -99,6 +99,9 @@ written for upstream fails loudly instead of quietly doing less.
   and after the change, weighted by running pods. It is the sum of the per-row diff columns,
   so resources the strategy could not recommend for are left out of it. Upstream has no such
   summary. The CSV and JSON reports are untouched, so machine consumers keep upstream's shape.
+- **`--show-usage`**: the measured usage, its data points and whether the minimum replaced the
+  request. Upstream's report does not tell a floored recommendation from a computed one. Without
+  the flag the report keeps upstream's shape.
 
 ## Deviations in behaviour
 

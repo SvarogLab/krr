@@ -39,6 +39,15 @@ impl ResourceType {
             ResourceType::Memory => "Memory",
         }
     }
+
+    /// Rounds up to the smallest unit KRR recommends in: 1m of CPU, 1Mi of memory.
+    pub fn round_up(self, value: f64) -> f64 {
+        let precision = match self {
+            ResourceType::Cpu => 1000.0,
+            ResourceType::Memory => 1.0 / (1024.0 * 1024.0),
+        };
+        (value * precision).ceil() / precision
+    }
 }
 
 /// A recommended or currently allocated value.

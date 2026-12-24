@@ -219,6 +219,11 @@ pub struct RunArgs {
     #[arg(long, help_heading = "Output Settings")]
     pub exclude_severity: bool,
 
+    /// Show the measured usage beside each recommendation, and which ones the minimum raised
+    /// (table, html, json, yaml, pprint).
+    #[arg(long, help_heading = "Output Settings")]
+    pub show_usage: bool,
+
     /// Write the output to this file as well.
     #[arg(long = "fileoutput", help_heading = "Output Settings")]
     pub file_output: Option<String>,
@@ -303,6 +308,11 @@ impl RunArgs {
         if self.exclude_severity && self.format != "csv" {
             bail!("--exclude-severity works only with --formatter csv");
         }
+        if self.show_usage && matches!(self.format.as_str(), "csv" | "csv-raw") {
+            bail!(
+                "--show-usage has no csv columns; use --formatter json for machine readable usage"
+            );
+        }
         format::find(&self.format)?;
 
         if self.prometheus_cluster_label.is_some() && self.prometheus_label.is_none() {
@@ -351,6 +361,7 @@ impl RunArgs {
             format: self.format,
             show_cluster_name: self.show_cluster_name,
             show_severity: !self.exclude_severity,
+            show_usage: self.show_usage,
             strategy,
             log_to_stderr: self.log_to_stderr,
             width: self.width,
@@ -544,6 +555,16 @@ mod tests {
 
         let (config, _) = parse(&["krr", "simple", "-f", "csv", "--exclude-severity"]).unwrap();
         assert!(!config.show_severity);
+    }
+
+    #[test]
+    fn usage_is_refused_where_it_would_not_be_shown() {
+        let (config, _) = parse(&["krr", "simple", "--show-usage"]).unwrap();
+        assert!(config.show_usage);
+
+        for format in ["csv", "csv-raw"] {
+            assert!(parse(&["krr", "simple", "--show-usage", "-f", format]).is_err());
+        }
     }
 
     #[test]

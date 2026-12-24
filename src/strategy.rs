@@ -115,6 +115,9 @@ pub trait Strategy: Send + Sync {
     /// Metrics that have to be loaded before [`Strategy::run`] can be called.
     fn metrics(&self) -> Vec<Metric>;
 
+    /// The metric the CPU request is based on.
+    fn cpu_request_metric(&self) -> Metric;
+
     fn run(&self, data: &MetricsData, object: &K8sObject) -> ByResource<StrategyRecommendation>;
 
     /// Settings as they appear in the report.

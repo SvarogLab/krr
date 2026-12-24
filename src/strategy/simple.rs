@@ -84,9 +84,13 @@ impl Strategy for SimpleStrategy {
         metrics
     }
 
+    fn cpu_request_metric(&self) -> Metric {
+        Metric::PercentileCpu(self.settings.cpu_percentile)
+    }
+
     fn run(&self, data: &MetricsData, object: &K8sObject) -> ByResource<StrategyRecommendation> {
         let common = &self.settings.common;
-        let cpu_metric = Metric::PercentileCpu(self.settings.cpu_percentile);
+        let cpu_metric = self.cpu_request_metric();
 
         let cpu = precondition(
             data,

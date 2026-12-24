@@ -112,6 +112,9 @@ pub struct Config {
     pub format: String,
     pub show_cluster_name: bool,
     pub show_severity: bool,
+    /// Left out of the report when off, so the default report keeps upstream's shape.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub show_usage: bool,
     pub strategy: String,
     pub log_to_stderr: bool,
     pub width: Option<usize>,
@@ -153,6 +156,7 @@ impl Default for Config {
             format: "table".to_string(),
             show_cluster_name: false,
             show_severity: true,
+            show_usage: false,
             strategy: "simple".to_string(),
             log_to_stderr: false,
             width: None,

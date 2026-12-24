@@ -138,6 +138,33 @@ pub fn request_cell(
     prefix + &paint(&body, recommended.severity, colored)
 }
 
+/// What was measured for a resource and what the minimum did to it, one note per line.
+///
+/// Empty unless the scan carries usage. The point count is only told where it explains a `?`.
+pub fn usage_notes(scan: &ResourceScan, resource: ResourceType) -> Vec<String> {
+    let Some(usage) = scan.usage.as_ref().map(|usage| &usage[resource]) else {
+        return Vec::new();
+    };
+
+    let mut notes = Vec::new();
+    if let Some(measured) = usage.measured {
+        let label = match resource {
+            ResourceType::Cpu => "usage",
+            ResourceType::Memory => "peak",
+        };
+        let measured = format_recommendation_value(RecValue::Val(resource.round_up(measured)));
+        let points = match scan.recommended.requests[resource].value {
+            RecValue::Unknown => format!(" from {} points", usage.points),
+            _ => String::new(),
+        };
+        notes.push(format!("{label} {measured}{points}"));
+    }
+    if usage.raised_to_minimum {
+        notes.push("raised to the minimum".to_string());
+    }
+    notes
+}
+
 /// The difference in requests across all running pods of the workload.
 pub fn total_diff_cell(scan: &ResourceScan, resource: ResourceType, colored: bool) -> String {
     let pods = scan.object.current_pods_count();
